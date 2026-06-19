@@ -35,6 +35,30 @@ import {
 } from 'lucide-react';
 import { DATA_SOURCES } from '../../data/mockData';
 import type { JourneyFiles, RunResult, StepSpec, WorkflowDraft } from './types';
+import {
+  type ComposerContext,
+  editPlanContext,
+  editCodeContext,
+  sourceChatContext,
+  sourcePickContext,
+} from '../chat/composerContext';
+import {
+  QueryExecutionPlanCard,
+  AssumptionsCard,
+  type PlanCardStep,
+  type PlanAssumption,
+} from '../shared/PlanCards';
+
+// Default run assumptions surfaced on the builder's Plan tab — mirrors the
+// chat/QnA Assumptions card so both modes read the same.
+const BUILDER_ASSUMPTIONS: PlanAssumption[] = [
+  { key: 'Run scope',        value: 'Full population (100%), since last run' },
+  { key: 'Amount tolerance', value: '± 5% on invoice amounts' },
+  { key: 'Vendor scope',     value: 'All active vendors in the master' },
+  { key: 'Matching logic',   value: 'Vendor + amount + invoice date within tolerance' },
+  { key: 'Excluded',         value: 'Voided and reversed invoices' },
+  { key: 'Currency',         value: 'INR (converted at booking rate)' },
+];
 
 interface Props {
   workflow: WorkflowDraft;
@@ -44,6 +68,12 @@ interface Props {
   running?: boolean;
   /** Current journey step — drives auto tab selection on transitions. */
   step?: number;
+  /**
+   * Hands a canvas CTA off to the chat composer as a focused "context mode"
+   * (Plan ▸ Edit, Code ▸ Edit, a Source's Chat / Pick). When absent the CTAs
+   * fall back to their in-canvas behaviour (e.g. expand the card).
+   */
+  onCanvasAction?: (ctx: ComposerContext) => void;
   /**
    * Whether the user has explicitly opened the preview from chat. When false,
    * a fresh result lands the user in Configure → Output (review schema first);
@@ -332,6 +362,7 @@ export default function DataSourcePanel({
   running = false,
   step,
   previewRevealed = false,
+  onCanvasAction,
 }: Props) {
   const [tab, setTab] = useState<PanelTab>('input');
   const [search, setSearch] = useState('');
@@ -695,7 +726,8 @@ export default function DataSourcePanel({
                       <span className="text-[11px] font-mono text-ink-700 truncate flex-1" title={folder.files.map(f => f.name).join(', ')}>
                         {folder.files.map(f => f.name).join(', ') || '(empty)'}
                       </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150">
+
                         <button
                           type="button"
                           onClick={() => toggleInputFolderExpansion(folder.id)}
@@ -708,6 +740,11 @@ export default function DataSourcePanel({
                         </button>
                         <button
                           type="button"
+                          onClick={() => onCanvasAction?.(sourceChatContext({
+                            name: folder.name,
+                            type: 'pdf',
+                            description: `${folder.fileCount} file${folder.fileCount === 1 ? '' : 's'}`,
+                          }))}
                           aria-label={`Discuss ${folder.name} in chat`}
                           title="Describe in chat"
                           className="inline-flex items-center gap-1 h-7 px-2.5 text-[11.5px] font-medium text-ink-700 bg-canvas-elevated border border-canvas-border hover:text-brand-700 hover:bg-brand-50 hover:border-brand-200 rounded-md transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
@@ -823,10 +860,19 @@ export default function DataSourcePanel({
                         <span className="text-[11px] font-mono text-ink-700 truncate flex-1" title={cols.join(', ')}>
                           {cols.join(', ')}
                         </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150">
                           <button
                             type="button"
-                            onClick={() => toggleInputCardExpansion(input.id)}
+                            onClick={() =>
+                              onCanvasAction
+                                ? onCanvasAction(sourcePickContext({
+                                    name: input.name,
+                                    type: input.type,
+                                    used: cols.length,
+                                    total: cols.length,
+                                  }))
+                                : toggleInputCardExpansion(input.id)
+                            }
                             aria-label={`Pick columns from ${input.name}`}
                             title="Pick columns"
                             className="inline-flex items-center gap-1 h-7 px-2.5 text-[11.5px] font-medium text-ink-700 bg-canvas-elevated border border-canvas-border hover:text-brand-700 hover:bg-brand-50 hover:border-brand-200 rounded-md transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
@@ -836,6 +882,11 @@ export default function DataSourcePanel({
                           </button>
                           <button
                             type="button"
+                            onClick={() => onCanvasAction?.(sourceChatContext({
+                              name: input.name,
+                              type: input.type,
+                              description: input.description,
+                            }))}
                             aria-label={`Describe column change for ${input.name} in chat`}
                             title="Describe in chat"
                             className="inline-flex items-center gap-1 h-7 px-2.5 text-[11.5px] font-medium text-ink-700 bg-canvas-elevated border border-canvas-border hover:text-brand-700 hover:bg-brand-50 hover:border-brand-200 rounded-md transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
@@ -1124,7 +1175,30 @@ export default function DataSourcePanel({
               )}
             </div>
 
-            {/* Steps card — the generated code now lives in its own Code tab. */}
+            {/* Query Execution Plan — shared with the chat/QnA canvas. */}
+            <QueryExecutionPlanCard
+              steps={workflow.steps.map((step): PlanCardStep => ({
+                id: step.id,
+                name: step.name,
+                type: step.type,
+                description: step.description,
+                sources: workflow.inputs
+                  .filter((i) => step.dataFiles.includes(i.id))
+                  .map((i) => ({ id: i.id, name: i.name, type: i.type, columns: i.columns })),
+              }))}
+              onEdit={onCanvasAction ? () => onCanvasAction(editPlanContext(workflow.steps.length)) : undefined}
+            />
+
+            {/* Assumptions — shared with the chat/QnA canvas. */}
+            <AssumptionsCard
+              assumptions={BUILDER_ASSUMPTIONS}
+              context="workflow"
+              onEdit={onCanvasAction ? () => onCanvasAction(editPlanContext(workflow.steps.length)) : undefined}
+            />
+
+            {/* Steps card — detailed per-step files + columns drilldown
+                (workflow-executor). Complements the shared plan card above with
+                an expandable file/column view per step. */}
             <div className="group relative rounded-xl border border-canvas-border bg-canvas-elevated overflow-hidden transition-[border-color,box-shadow] duration-300 hover:border-brand-200 hover:shadow-[0_10px_28px_-14px_rgba(15,8,30,0.18)]">
                 <div className="flex items-center px-4 py-3">
                   <div className="flex-1 flex items-center gap-2 text-[14px] font-semibold tracking-tight text-ink-900">
@@ -1186,7 +1260,11 @@ export default function DataSourcePanel({
         )}
         {tab === 'code' && (
           <div className="flex flex-col gap-3">
-            <CodeSection code={SAMPLE_CODE_LINES.join('\n')} filename="workflow.py" />
+            <CodeSection
+              code={SAMPLE_CODE_LINES.join('\n')}
+              filename="workflow.py"
+              onEdit={onCanvasAction ? () => onCanvasAction(editCodeContext('workflow.py')) : undefined}
+            />
           </div>
         )}
       </div>
@@ -1313,7 +1391,7 @@ function StepFilesAndColumns({ inputs }: { inputs: { id: string; name: string; t
   );
 }
 
-function CodeSection({ code, filename }: { code: string; filename: string }) {
+function CodeSection({ code, filename, onEdit }: { code: string; filename: string; onEdit?: () => void }) {
   const [open, setOpen] = useState(true);
   const [copied, setCopied] = useState(false);
   const handleCopy = async () => {
@@ -1347,6 +1425,13 @@ function CodeSection({ code, filename }: { code: string; filename: string }) {
         >
           <FileCode size={14} className="text-primary shrink-0" />
           <span className="flex-1 text-left">Generated Code</span>
+        </button>
+        <button
+          type="button"
+          onClick={onEdit}
+          className="ml-1 text-[12px] font-semibold text-brand-700 hover:text-brand-800 hover:bg-brand-50 px-2 py-1 rounded-md cursor-pointer transition-colors"
+        >
+          Edit
         </button>
         <button
           type="button"
