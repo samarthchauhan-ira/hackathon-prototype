@@ -89,8 +89,10 @@ function MemorySection({
 }
 
 // ─── 1. Golden-record cost bypass ─────────────────────────────────────────
+// Lives in the right-canvas Plan tab (it describes how the plan executed —
+// reuse + cost — not a finding about the data), rendered via GoldenRecordPlanCard.
 
-function GoldenRecordBadge({ gr }: { gr: GoldenRecordStatus }) {
+export function GoldenRecordBadge({ gr }: { gr: GoldenRecordStatus }) {
   return (
     <div className="rounded-xl border border-compliant/30 bg-compliant-50/30 p-3.5">
       <div className="flex items-start gap-3">
@@ -276,15 +278,24 @@ function OutputComparePanel({ cmp }: { cmp: OutputCompare }) {
 
 // ─── Composed panel ───────────────────────────────────────────────────────
 
+// Plan-tab wrapper for the golden-record card — rendered in the executor's
+// right-canvas Plan tab beneath the Query Execution Plan, since it explains
+// how that plan executed (replayed from memory) and what it cost.
+export function GoldenRecordPlanCard({ gr = RUN_GOLDEN_RECORD }: { gr?: GoldenRecordStatus }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
+      <GoldenRecordBadge gr={gr} />
+    </motion.div>
+  );
+}
+
 export default function WorkflowMemoryPanel({
   entities = Object.values(ENTITY_MEMORY),
   compare = RUN_OUTPUT_COMPARE,
-  goldenRecord = RUN_GOLDEN_RECORD,
   showSourceDrift = true,
 }: {
   entities?: EntityMemory[];
   compare?: OutputCompare;
-  goldenRecord?: GoldenRecordStatus;
   showSourceDrift?: boolean;
 }) {
   return (
@@ -305,8 +316,6 @@ export default function WorkflowMemoryPanel({
       </div>
 
       {showSourceDrift && <SourceDriftBanner />}
-
-      <GoldenRecordBadge gr={goldenRecord} />
 
       <MemorySection
         icon={<Network size={14} />}

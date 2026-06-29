@@ -16,7 +16,7 @@ import { PlanSection, type ExecutorParameters } from '../concierge-workflow-buil
 import ExecutorColumnMapping from './ExecutorColumnMapping';
 import SlotFunctionTag from './SlotFunctionTag';
 import ArtifactPanel from '../artifacts/ArtifactPanel';
-import WorkflowMemoryPanel, { RowMemoryMarker } from './WorkflowMemoryPanel';
+import WorkflowMemoryPanel, { RowMemoryMarker, GoldenRecordPlanCard } from './WorkflowMemoryPanel';
 import type { ArtifactTab } from '../../hooks/useAppState';
 import { seedAlignments } from '../concierge-workflow-builder/mockApi';
 import type {
@@ -2860,7 +2860,14 @@ export default function WorkflowExecutor({ workflowId, onBack, onRunComplete, on
                 activeTab={wsTab}
                 setActiveTab={setWsTab}
                 onClose={() => setRightOpen(false)}
-                planSlot={<PlanSection workflow={workflow} />}
+                planSlot={
+                  <div className="pt-4 space-y-3">
+                    {/* Golden-record reuse + cost summary — only meaningful once
+                        the run has executed, so it rides above the plan post-run. */}
+                    {phase === 'complete' && <GoldenRecordPlanCard />}
+                    <PlanSection workflow={workflow} />
+                  </div>
+                }
                 showHistory
                 onShareResults={onShareResults}
                 onOpenInKnowledgeHub={onOpenInKnowledgeHub}
