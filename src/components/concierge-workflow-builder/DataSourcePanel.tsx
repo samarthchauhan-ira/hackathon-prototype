@@ -34,7 +34,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { DATA_SOURCES } from '../../data/mockData';
-import type { JourneyFiles, RunResult, StepSpec, WorkflowDraft } from './types';
+import type { JourneyFiles, RunResult, WorkflowDraft } from './types';
 import {
   type ComposerContext,
   editPlanContext,
@@ -186,19 +186,6 @@ function describeColumn(name: string): string {
 }
 
 type PanelTab = 'input' | 'plan' | 'code' | 'preview';
-
-const STEP_BADGE: Record<
-  StepSpec['type'],
-  { label: string; bg: string; text: string }
-> = {
-  extract: { label: 'INGESTION', bg: 'bg-brand-50', text: 'text-brand-700' },
-  analyze: { label: 'ANALYSIS', bg: 'bg-brand-600', text: 'text-white' },
-  compare: { label: 'COMPARISON', bg: 'bg-compliant-50', text: 'text-compliant-700' },
-  flag: { label: 'FLAGGING', bg: 'bg-mitigated-50', text: 'text-mitigated-700' },
-  validate: { label: 'VALIDATION', bg: 'bg-evidence-50', text: 'text-evidence-700' },
-  summarize: { label: 'SUMMARY', bg: 'bg-compliant-50', text: 'text-compliant-700' },
-  calculate: { label: 'CALCULATION', bg: 'bg-mitigated-50', text: 'text-mitigated-700' },
-};
 
 function inputMeta(input: { type: string; multiple?: boolean }): string {
   if (input.type === 'csv') return '12,450 rows · CSV';
@@ -377,6 +364,13 @@ export default function DataSourcePanel({
   const [acceptedSuggestions, setAcceptedSuggestions] = useState<Set<string>>(
     () => new Set(['variance']),
   );
+  // Regenerate-plan affordance: briefly swap the plan card for a flat shimmer
+  // skeleton, then re-show it. Self-contained — mirrors the chat ArtifactPanel.
+  const [planRegenerating, setPlanRegenerating] = useState(false);
+  const handlePlanRegenerate = () => {
+    setPlanRegenerating(true);
+    setTimeout(() => setPlanRegenerating(false), 1200);
+  };
 
   const visibleColumnCount = outputColumns.filter((c) => c.visible).length;
 
@@ -727,7 +721,6 @@ export default function DataSourcePanel({
                         {folder.files.map(f => f.name).join(', ') || '(empty)'}
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150">
-
                         <button
                           type="button"
                           onClick={() => toggleInputFolderExpansion(folder.id)}
@@ -1095,19 +1088,6 @@ export default function DataSourcePanel({
 
         {tab === 'plan' && (
           <div className="flex flex-col gap-3">
-            {/* Plan intro — title + summary. Code now has its own top-level
-                tab, so the Workflow/Code toggle has been removed. */}
-            <div className="flex items-center gap-2 px-1">
-              <div className="min-w-0 flex-1">
-                <div className="text-[14px] font-semibold tracking-tight text-ink-900 leading-tight">
-                  Plan
-                </div>
-                <div className="text-[12px] text-ink-500 mt-0.5">
-                  {workflow.steps.length} step{workflow.steps.length === 1 ? '' : 's'} · {workflow.inputs.length} source{workflow.inputs.length === 1 ? '' : 's'} · {totalColumnsInUse} column{totalColumnsInUse === 1 ? '' : 's'} in use
-                </div>
-              </div>
-            </div>
-
             {/* References — matches the Generated Code CollapsibleSection
                 chrome (rounded-xl border + hover shadow, icon + title +
                 chevron header, border-top separator on the body). */}
@@ -1176,18 +1156,23 @@ export default function DataSourcePanel({
             </div>
 
             {/* Query Execution Plan — shared with the chat/QnA canvas. */}
-            <QueryExecutionPlanCard
-              steps={workflow.steps.map((step): PlanCardStep => ({
-                id: step.id,
-                name: step.name,
-                type: step.type,
-                description: step.description,
-                sources: workflow.inputs
-                  .filter((i) => step.dataFiles.includes(i.id))
-                  .map((i) => ({ id: i.id, name: i.name, type: i.type, columns: i.columns })),
-              }))}
-              onEdit={onCanvasAction ? () => onCanvasAction(editPlanContext(workflow.steps.length)) : undefined}
-            />
+            {planRegenerating ? (
+              <PlanRegenerateSkeleton />
+            ) : (
+              <QueryExecutionPlanCard
+                steps={workflow.steps.map((step): PlanCardStep => ({
+                  id: step.id,
+                  name: step.name,
+                  type: step.type,
+                  description: step.description,
+                  sources: workflow.inputs
+                    .filter((i) => step.dataFiles.includes(i.id))
+                    .map((i) => ({ id: i.id, name: i.name, type: i.type, columns: i.columns })),
+                }))}
+                onRegenerate={handlePlanRegenerate}
+                onStepEdit={onCanvasAction ? () => onCanvasAction(editPlanContext(workflow.steps.length)) : undefined}
+              />
+            )}
 
             {/* Assumptions — shared with the chat/QnA canvas. */}
             <AssumptionsCard
@@ -1195,67 +1180,6 @@ export default function DataSourcePanel({
               context="workflow"
               onEdit={onCanvasAction ? () => onCanvasAction(editPlanContext(workflow.steps.length)) : undefined}
             />
-
-            {/* Steps card — detailed per-step files + columns drilldown
-                (workflow-executor). Complements the shared plan card above with
-                an expandable file/column view per step. */}
-            <div className="group relative rounded-xl border border-canvas-border bg-canvas-elevated overflow-hidden transition-[border-color,box-shadow] duration-300 hover:border-brand-200 hover:shadow-[0_10px_28px_-14px_rgba(15,8,30,0.18)]">
-                <div className="flex items-center px-4 py-3">
-                  <div className="flex-1 flex items-center gap-2 text-[14px] font-semibold tracking-tight text-ink-900">
-                    <ListChecks size={14} className="text-primary shrink-0" />
-                    <span className="flex-1 text-left">Steps</span>
-                    <span className="text-[12px] font-normal text-ink-500">
-                      {workflow.steps.length} total
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="ml-1 text-[12px] font-semibold text-brand-700 hover:text-brand-800 hover:bg-brand-50 px-2 py-1 rounded-md cursor-pointer transition-colors"
-                  >
-                    Reorder
-                  </button>
-                </div>
-                <ul className="flex flex-col border-t border-canvas-border">
-                  {workflow.steps.map((step, idx) => {
-                    const badge = STEP_BADGE[step.type];
-                    const relevant = workflow.inputs.filter((i) =>
-                      step.dataFiles.includes(i.id),
-                    );
-                    return (
-                      <li
-                        key={step.id}
-                        className={`px-4 py-3 hover:bg-brand-50/30 transition-colors ${idx > 0 ? 'border-t border-canvas-border/70' : ''}`}
-                      >
-                        <div className="flex items-start gap-3">
-                          <span className="w-6 h-6 rounded-full bg-ink-900 text-white flex items-center justify-center text-[12px] font-bold shrink-0 mt-0.5 tabular-nums">
-                            {idx + 1}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className="text-[13px] font-semibold text-ink-900">
-                                {step.name}
-                              </h3>
-                              <span
-                                className={`text-[11px] font-bold tracking-wider rounded px-1.5 py-0.5 ${badge.bg} ${badge.text}`}
-                              >
-                                {badge.label}
-                              </span>
-                            </div>
-                            <p className="text-[12px] text-ink-500 leading-relaxed mt-0.5">
-                              {step.description}
-                            </p>
-                            {relevant.length > 0 && (
-                              <div className="mt-2">
-                                <StepFilesAndColumns inputs={relevant} />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
           </div>
         )}
         {tab === 'code' && (
@@ -1269,6 +1193,36 @@ export default function DataSourcePanel({
         )}
       </div>
     </aside>
+  );
+}
+
+// Flat shimmer placeholder shown while the plan "regenerates" — matches the
+// QueryExecutionPlanCard chrome so the swap reads as the same card thinking.
+function PlanRegenerateSkeleton() {
+  return (
+    <div
+      className="rounded-xl border border-canvas-border bg-canvas-elevated overflow-hidden"
+      role="status"
+      aria-label="Regenerating plan"
+    >
+      <div className="flex items-center gap-2 px-4 py-3">
+        <ListChecks size={14} className="text-brand-400 shrink-0" />
+        <span className="text-[13px] font-medium text-ink-500">Regenerating plan…</span>
+      </div>
+      <ul className="flex flex-col border-t border-canvas-border">
+        {[0, 1, 2].map((i) => (
+          <li key={i} className={`px-4 py-3 ${i > 0 ? 'border-t border-canvas-border/70' : ''}`}>
+            <div className="flex items-start gap-3">
+              <span className="size-2.5 rounded-full bg-paper-100 shrink-0 mt-[7px] animate-pulse" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="h-3 w-1/3 rounded bg-paper-100 animate-pulse" />
+                <div className="h-2.5 w-3/4 rounded bg-paper-50 animate-pulse" />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -1294,102 +1248,6 @@ const PY_KEYWORDS = new Set([
 // Generated-code section — mirrors the query ArtifactPanel's CodeTab UI:
 // CollapsibleSection-style header (icon + title + chevron) over a dark
 // code block with Copy / Download icon buttons anchored top-right.
-// Per-step files + columns block. Scales for "so many files and columns
-// used": each input is its own row with file icon + name + chip count,
-// and a collapsible column list with show-more if the column count is
-// large. Collapsed by default to keep step rows compact; user expands
-// any file they care about.
-function StepFilesAndColumns({ inputs }: { inputs: { id: string; name: string; type: string; columns?: string[] }[] }) {
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [showAllExpanded, setShowAllExpanded] = useState<Set<string>>(new Set());
-  const COLLAPSED_COLUMN_CAP = 6;
-  const toggle = (id: string) => setExpanded(prev => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
-  const toggleShowAll = (id: string) => setShowAllExpanded(prev => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
-  return (
-    <div className="rounded-lg border border-canvas-border bg-canvas/40 overflow-hidden">
-      <ul className="flex flex-col">
-        {inputs.map((input, i) => {
-          const cols = input.columns ?? [];
-          const isExpanded = expanded.has(input.id);
-          const isShowAll = showAllExpanded.has(input.id);
-          const Icon = typeIcon(input.type);
-          const visibleCols = isShowAll ? cols : cols.slice(0, COLLAPSED_COLUMN_CAP);
-          const hiddenCount = cols.length - visibleCols.length;
-          return (
-            <li
-              key={input.id}
-              className={i > 0 ? 'border-t border-canvas-border/60' : ''}
-            >
-              <button
-                type="button"
-                onClick={() => toggle(input.id)}
-                aria-expanded={isExpanded}
-                className="w-full flex items-center gap-2 px-3 py-2 hover:bg-canvas-elevated transition-colors cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/30"
-              >
-                <div className={`w-6 h-6 rounded flex items-center justify-center shrink-0 ${typeColor(input.type)}`}>
-                  <Icon size={11} />
-                </div>
-                <div className="flex-1 min-w-0 flex items-center gap-2">
-                  <span className="text-[12.5px] font-semibold text-ink-800 truncate">{input.name}</span>
-                  <span className="text-[11px] font-mono text-ink-500 tabular-nums shrink-0">
-                    {cols.length} col{cols.length === 1 ? '' : 's'}
-                  </span>
-                </div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-400 shrink-0">
-                  {input.type}
-                </span>
-                <ChevronDown
-                  size={12}
-                  className={`text-ink-400 shrink-0 transition-transform duration-150 ${isExpanded ? '' : '-rotate-90'}`}
-                />
-              </button>
-              {isExpanded && cols.length > 0 && (
-                <div className="px-3 pb-2.5 pt-0.5">
-                  <div className="flex flex-wrap gap-1">
-                    {visibleCols.map(col => (
-                      <span
-                        key={col}
-                        className="inline-flex items-center rounded-md bg-brand-50 border border-brand-100 px-1.5 py-0.5 text-[11.5px] font-mono text-brand-700"
-                      >
-                        {col}
-                      </span>
-                    ))}
-                    {hiddenCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => toggleShowAll(input.id)}
-                        className="inline-flex items-center rounded-md bg-canvas-elevated border border-canvas-border hover:border-brand-200 hover:bg-brand-50/40 px-1.5 py-0.5 text-[11.5px] font-mono text-ink-600 hover:text-brand-700 transition-colors cursor-pointer"
-                      >
-                        +{hiddenCount} more
-                      </button>
-                    )}
-                    {isShowAll && cols.length > COLLAPSED_COLUMN_CAP && (
-                      <button
-                        type="button"
-                        onClick={() => toggleShowAll(input.id)}
-                        className="inline-flex items-center rounded-md bg-canvas-elevated border border-canvas-border hover:border-brand-200 hover:bg-brand-50/40 px-1.5 py-0.5 text-[11.5px] font-mono text-ink-600 hover:text-brand-700 transition-colors cursor-pointer"
-                      >
-                        Show less
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
 
 function CodeSection({ code, filename, onEdit }: { code: string; filename: string; onEdit?: () => void }) {
   const [open, setOpen] = useState(true);

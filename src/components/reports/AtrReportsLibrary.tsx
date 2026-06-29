@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
-import { FileText, FolderOpen, Download, Share2 } from 'lucide-react';
+import { FileText, FolderOpen, Download, Share2, Sparkles } from 'lucide-react';
 import { type AtrLibraryReport, EVIDENCE_LIBRARY } from '../../data/atrLibrary';
 import ListToolbar, { ToolbarSelect, ToolbarFilterMenu, ToolbarViewToggle } from '../shared/ListToolbar';
 import SmartTable from '../shared/SmartTable';
@@ -32,8 +32,17 @@ function parseAtrDate(s: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/** Origin tag shown under each report name. */
+function OriginBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 h-[18px] px-2 rounded-full bg-info-50 text-info-700 text-[10.5px] font-semibold whitespace-nowrap">
+      <Sparkles size={11} aria-hidden="true" /> System generated
+    </span>
+  );
+}
 
-export default function AtrReportsLibrary({ atrs, onOpen, onShare, onDownload, view, onViewChange }: {
+
+export default function AtrReportsLibrary({ atrs, onOpen, onShare, onDownload, view, onViewChange, trailingAction }: {
   atrs: AtrLibraryReport[];
   onOpen: (atr: AtrLibraryReport) => void;
   onShare?: (atr: AtrLibraryReport) => void;
@@ -41,6 +50,8 @@ export default function AtrReportsLibrary({ atrs, onOpen, onShare, onDownload, v
   /** Shared view mode, owned by ReportsView so the toggle is consistent across tabs. */
   view: 'list' | 'grid';
   onViewChange: (mode: 'list' | 'grid') => void;
+  /** Optional CTA rendered at the right end of the toolbar, after the view toggle. */
+  trailingAction?: ReactNode;
 }) {
   const [q, setQ] = useState('');
   const [area, setArea] = useState('All');
@@ -106,7 +117,7 @@ export default function AtrReportsLibrary({ atrs, onOpen, onShare, onDownload, v
       <ListToolbar
         search={q}
         onSearch={setQ}
-        searchPlaceholder="Search ATRs — names, auditors, or text inside…"
+        searchPlaceholder="Search ATRs…"
         trailing={
           <>
             <ToolbarFilterMenu activeCount={activeFilterCount} onClear={clearFilters}>
@@ -116,6 +127,7 @@ export default function AtrReportsLibrary({ atrs, onOpen, onShare, onDownload, v
               <ToolbarSelect block label="Date" value={dateRange} onChange={setDateRange} options={DATE_RANGES.map(r => ({ value: r.key, label: r.label }))} />
             </ToolbarFilterMenu>
             <ToolbarViewToggle mode={view} onChange={onViewChange} />
+            {trailingAction}
           </>
         }
       />
@@ -150,15 +162,22 @@ export default function AtrReportsLibrary({ atrs, onOpen, onShare, onDownload, v
                     <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
-                    <div className="text-[0.90625rem] font-semibold tracking-[-0.006em] text-ink-900 truncate group-hover:text-brand-600 transition-colors" title={reportDisplayName(atr.name)}>{reportDisplayName(atr.name)}</div>
-                    <div className="mt-0.5 text-[0.71875rem] text-ink-400 truncate">{atr.atrData.observations.length} obs · {plans} plans · {evidenceCount[atr.id] ?? 0} evidence</div>
+                    <div className="text-[0.875rem] font-semibold tracking-[-0.006em] text-ink-900 truncate group-hover:text-brand-600 transition-colors" title={reportDisplayName(atr.name)}>{reportDisplayName(atr.name)}</div>
+                    <div className="mt-1 flex items-center gap-2 min-w-0">
+                      <OriginBadge />
+                      <span className="text-[0.75rem] text-ink-400 truncate">{atr.atrData.observations.length} obs · {plans} plans · {evidenceCount[atr.id] ?? 0} evidence</span>
+                    </div>
                   </div>
                 </div>
               );
             }},
-            { key: 'area', label: 'Area', width: '180px', render: (item) => {
+            { key: 'area', label: 'Area', width: '248px', render: (item) => {
               const atr = item as unknown as AtrLibraryReport;
-              return <ReportPill tone={AREA_TONE_MAP[atr.area] ?? 'draft'}>{atr.area}</ReportPill>;
+              return (
+                <div className="max-w-[232px]" title={atr.area}>
+                  <ReportPill tone={AREA_TONE_MAP[atr.area] ?? 'draft'}><span className="block max-w-[208px] truncate">{atr.area}</span></ReportPill>
+                </div>
+              );
             }},
             { key: 'generatedAt', label: 'Generated', width: '150px', render: (item) => (
               <span className="text-[0.75rem] tabular-nums text-ink-500 whitespace-nowrap">{String((item as unknown as AtrLibraryReport).generatedAt)}</span>
@@ -188,6 +207,7 @@ export default function AtrReportsLibrary({ atrs, onOpen, onShare, onDownload, v
                 iconClass="bg-info-50 text-info-700"
                 eyebrow="ATR"
                 title={reportDisplayName(atr.name)}
+                subtitle={<OriginBadge />}
                 description={`${atr.atrData.meta.auditEntity} — ${atr.atrData.meta.auditPeriod}`}
                 pills={[`${atr.atrData.observations.length} observations`, `${plans} action plans`, `${ev} evidence`]}
                 footerRight={<span className="text-[0.6875rem] tabular-nums text-ink-400">{atr.generatedAt}</span>}
